@@ -1,4 +1,4 @@
-import os, json, urllib.parse, asyncio, requests, edge_tts
+import os, json, asyncio, requests, edge_tts
 import numpy as np
 from scipy.io.wavfile import write as write_wav
 from PIL import Image, ImageDraw, ImageFont, ImageEnhance
@@ -9,25 +9,25 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
 from moviepy.editor import (
-    ImageClip, AudioFileClip, CompositeVideoClip,
-    CompositeAudioClip, concatenate_videoclips
+    VideoFileClip, ImageClip, AudioFileClip,
+    CompositeVideoClip, CompositeAudioClip, concatenate_videoclips
 )
 
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
+PIXABAY_API_KEY = os.environ["PIXABAY_API_KEY"]
 VOICE = "en-US-AndrewNeural"
 
 past_topics = open("history.txt", encoding="utf-8").read() if os.path.exists("history.txt") else ""
 
 client = genai.Client(api_key=GEMINI_API_KEY)
-prompt = f"""You write viral, mind-blowing scripts for NeuroVibe, a global 3D Animated Psychology & Human Behavior YouTube channel (US/UK/Canada/Australia audience).
+prompt = f"""You write viral, mind-blowing scripts for NeuroVibe, a global Psychology & Human Behavior YouTube channel (US/UK/Canada/Australia audience).
 Invent ONE brand-new, high-CTR psychology or human behavior video topic (never repeat: {past_topics[-1500:]}).
 Return ONLY valid JSON with these exact keys:
 - "title": viral CTR title under 58 characters
 - "thumb_text": punchy 3 to 4 word thumbnail hook in ALL CAPS (e.g. "7 DARK PSYCHOLOGY TRICKS")
-- "thumb_prompt": dramatic 3D stylized symbolic psychology illustration prompt for thumbnail (e.g. "glowing golden human silhouette brain chess piece standing on dark mirrored floor with dramatic neon cyan and amber rim lighting, 3d render, no text")
 - "description": SEO-rich English YouTube description with psychological insights and call to action
 - "tags": list of 10 global psychology & self-improvement SEO tags
-- "scenes": list of 14 distinct 3D stylized animated scene prompts matching the story flow (symbolic, cinematic 3D digital art, vibrant lighting, zero text in images)
+- "keywords": list of 8 simple 2-word stock animation/video search terms (e.g. "brain network", "abstract neon", "chess strategy", "hourglass time", "mind galaxy", "shadow silhouette", "neural connections", "clock gears")
 - "script": captivating 950-word spoken English voiceover script (around 6 minutes). ONLY spoken words, no headings, no brackets, no emojis."""
 
 pkg = None
@@ -63,7 +63,6 @@ asyncio.run(make_audio_and_subs())
 voice_audio = AudioFileClip("voice.mp3")
 target_duration = voice_audio.duration
 
-# Synthesize deep, mysterious psychology ambient background music (10% volume)
 def generate_psych_bgm(duration_sec, filename="psych_bgm.wav"):
     sr = 22050
     t = np.linspace(0, duration_sec, int(sr * duration_sec), endpoint=False)
@@ -87,35 +86,32 @@ def generate_psych_bgm(duration_sec, filename="psych_bgm.wav"):
 generate_psych_bgm(target_duration)
 final_audio = CompositeAudioClip([voice_audio, AudioFileClip("psych_bgm.wav")])
 
-# Generate 14 Custom 3D Animated Scenes & Apply Smooth Camera Motion
-scenes = pkg.get("scenes", ["3d stylized illustration of glowing human brain neural network, cinematic lighting"] * 12)
-scene_duration = target_duration / len(scenes)
-animated_clips = []
+# Pull Real HD Animated Motion Clips from Pixabay (Guaranteed Vivid Motion!)
+clips, total_vid_time, clip_count = [], 0, 0
+base_vid_api = "/".join(["https:/", "pixabay.com", "api", "videos"]) + "/"
+search_terms = pkg.get("keywords", []) + ["brain animation", "abstract network", "universe stars", "clock time"]
 
-for i, scene_prompt in enumerate(scenes):
-    encoded = urllib.parse.quote(f"{scene_prompt}, 3d stylized animation art, Pixar and Kurzgesagt inspired lighting, 4k, no text, no watermark")
-    base_ai = "/".join(["https:/", "image.pollinations.ai", "prompt", encoded])
-    img_url = f"{base_ai}?width=1280&height=720&nologo=true&seed={i+20}"
-    fname = f"scene_{i}.jpg"
-    try:
-        r = requests.get(img_url, timeout=60)
-        if r.status_code == 200 and len(r.content) > 5000:
-            with open(fname, "wb") as f:
-                f.write(r.content)
-        else:
-            Image.new("RGB", (1280, 720), (15, 23, 42)).save(fname)
-    except Exception:
-        Image.new("RGB", (1280, 720), (15, 23, 42)).save(fname)
+for kw in search_terms:
+    if total_vid_time >= target_duration:
+        break
+    res = requests.get(base_vid_api, params={"key": PIXABAY_API_KEY, "q": kw, "per_page": 4}).json()
+    for v in res.get("hits", []):
+        if total_vid_time >= target_duration:
+            break
+        vids = v.get("videos", {})
+        vid_url = vids.get("medium", {}).get("url") or vids.get("small", {}).get("url")
+        if not vid_url:
+            continue
+        fname = f"clip_{clip_count}.mp4"
+        with open(fname, "wb") as f:
+            f.write(requests.get(vid_url).content)
+        clip = VideoFileClip(fname).resize((1280, 720)).without_audio()
+        clips.append(clip)
+        total_vid_time += clip.duration
+        clip_count += 1
 
-    clip = (
-        ImageClip(fname)
-        .set_duration(scene_duration)
-        .resize(lambda t: 1.0 + 0.05 * (t / scene_duration))
-        .set_position(("center", "center"))
-    )
-    animated_clips.append(clip)
-
-base_video = concatenate_videoclips(animated_clips, method="compose").subclip(0, target_duration)
+print(f"Downloaded {clip_count} HD motion clips ({total_vid_time:.1f}s total)!")
+base_video = concatenate_videoclips(clips, method="compose").subclip(0, target_duration)
 
 def srt_time_to_sec(t):
     h, m, s_ms = t.split(":")
@@ -141,7 +137,7 @@ for idx, b in enumerate(blocks):
             end_s = min(srt_time_to_sec(end_str.strip()), target_duration)
             if end_s <= start_s:
                 continue
-            cap_img = Image.new("RGBA", (1280, 115), (0, 0, 0, 190))
+            cap_img = Image.new("RGBA", (1280, 115), (0, 0, 0, 195))
             d = ImageDraw.Draw(cap_img)
             d.text((640, 57), text[:66], fill=(255, 230, 60, 255), font=font_sub, anchor="mm")
             cap_path = f"sub_{idx}.png"
@@ -151,46 +147,53 @@ for idx, b in enumerate(blocks):
 final_video = CompositeVideoClip(sub_clips).set_audio(final_audio)
 final_video.write_videofile("youtube_ready_video.mp4", fps=24, codec="libx264", audio_codec="aac")
 
-# Studio-Grade 3D Psychology Thumbnail
-thumb_bg = Image.new("RGB", (1280, 720), color=(12, 18, 36))
-t_prompt = pkg.get("thumb_prompt", "glowing golden human silhouette brain chess piece on dark floor, dramatic cyan and gold lighting, 3d render")
-encoded_t = urllib.parse.quote(f"{t_prompt}, ultra detailed 3d art, dramatic studio lighting, no text")
-base_t_ai = "/".join(["https:/", "image.pollinations.ai", "prompt", encoded_t])
-try:
-    rt = requests.get(f"{base_t_ai}?width=1280&height=720&nologo=true&seed=99", timeout=45)
-    if rt.status_code == 200 and len(rt.content) > 8000:
-        with open("thumb_ai.jpg", "wb") as f:
-            f.write(rt.content)
-        thumb_bg = Image.open("thumb_ai.jpg").convert("RGB").resize((1280, 720))
-except Exception:
-    pass
+# High-Contrast Vibrant Psychology Thumbnail (1280x720)
+thumb_bg = Image.new("RGB", (1280, 720), color=(15, 25, 55))
+pix_img_api = "/".join(["https:/", "pixabay.com", "api"]) + "/"
+for t_kw in ["brain glowing neon", "human mind universe", "chess dark strategy"]:
+    img_res = requests.get(
+        pix_img_api,
+        params={"key": PIXABAY_API_KEY, "q": t_kw, "image_type": "illustration", "orientation": "horizontal"}
+    ).json()
+    hits = img_res.get("hits", [])
+    if hits:
+        img_url = next(iter(hits)).get("largeImageURL")
+        with open("thumb_raw.jpg", "wb") as f:
+            f.write(requests.get(img_url).content)
+        thumb_bg = Image.open("thumb_raw.jpg").convert("RGB").resize((1280, 720))
+        print("Downloaded vibrant thumbnail art for:", t_kw)
+        break
 
-thumb_bg = ImageEnhance.Contrast(thumb_bg).enhance(1.25)
+thumb_bg = ImageEnhance.Contrast(thumb_bg).enhance(1.3)
+thumb_bg = ImageEnhance.Color(thumb_bg).enhance(1.25)
+
 grad = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
 g_draw = ImageDraw.Draw(grad)
 for x in range(1280):
-    alpha = int(max(40, 225 - (x / 1280.0) * 180))
-    g_draw.line([(x, 0), (x, 720)], fill=(6, 10, 22, alpha))
+    alpha = int(max(30, 220 - (x / 1280.0) * 190))
+    g_draw.line([(x, 0), (x, 720)], fill=(5, 10, 25, alpha))
 
 comp = Image.alpha_composite(thumb_bg.convert("RGBA"), grad).convert("RGB")
 draw = ImageDraw.Draw(comp)
-draw.rectangle((0, 0, 20, 720), fill=(0, 210, 255))
+draw.rectangle((0, 0, 22, 720), fill=(0, 220, 255))
 
-font_thumb = ImageFont.load_default(size=90)
-words = pkg.get("thumb_text", "MIND HACKS").upper().split()
+font_thumb = ImageFont.load_default(size=92)
+words = pkg.get("thumb_text", "BRAIN HACKS").upper().split()
 lines = [" ".join(words[i:i+2]) for i in range(0, len(words), 2)][:3]
 for idx_l, line in enumerate(lines):
-    y_line = 170 + idx_l * 150
-    color = (0, 230, 255) if idx_l == len(lines) - 1 else (255, 255, 255)
-    draw.text((75, y_line), line, fill=color, font=font_thumb, anchor="lm")
+    y_line = 165 + idx_l * 155
+    if idx_l == len(lines) - 1:
+        bbox = draw.textbbox((75, y_line), line, font=font_thumb, anchor="lm")
+        draw.rounded_rectangle((bbox - 18, bbox - 14, bbox + 22, bbox + 18), radius=14, fill=(0, 170, 230))
+        color = (255, 255, 255)
+    else:
+        color = (255, 230, 60) if idx_l == 1 else (255, 255, 255)
+    draw.text((75, y_line), line, fill=color, font=font_thumb, anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
 
 comp.save("thumbnail.jpg", quality=95)
 
 creds = Credentials.from_authorized_user_info(json.loads(os.environ["YOUTUBE_TOKEN"]))
 youtube = build("youtube", "v3", credentials=creds)
-
-ch_info = youtube.channels().list(part="snippet", mine=True).execute()
-print("Uploading to Channel:", next(iter(ch_info.get("items", [{}]))).get("snippet", {}).get("title", "NeuroVibe"))
 
 vid_res = youtube.videos().insert(
     part="snippet,status",
@@ -215,7 +218,8 @@ youtube.captions().insert(
 
 try:
     youtube.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload("thumbnail.jpg")).execute()
+    print("Thumbnail uploaded successfully!")
 except Exception as e:
-    print("Thumbnail note:", e)
+    print("Thumbnail upload error (verify phone at ://youtube.com):", e)
 
-print("PUBLISHED NEUROVIBE ANIMATED VIDEO:", vid_id)
+print("PUBLISHED NEUROVIBE VIDEO:", vid_id)
