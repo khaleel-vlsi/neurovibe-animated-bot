@@ -1,12 +1,17 @@
 import os, json, urllib.parse, asyncio, requests, edge_tts
-from PIL import Image, ImageDraw, ImageFont, ImageEnhance, ImageFilter
+import numpy as np
+from scipy.io.wavfile import write as write_wav
+from PIL import Image, ImageDraw, ImageFont, ImageEnhance
 Image.ANTIALIAS = Image.LANCZOS
 
 from google import genai
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
-from moviepy.editor import ImageClip, AudioFileClip, CompositeVideoClip, concatenate_videoclips
+from moviepy.editor import (
+    ImageClip, AudioFileClip, CompositeVideoClip,
+    CompositeAudioClip, concatenate_videoclips
+)
 
 GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 VOICE = "en-US-AndrewNeural"
@@ -55,8 +60,32 @@ async def make_audio_and_subs():
         srt.write(submaker.get_srt())
 
 asyncio.run(make_audio_and_subs())
-audio = AudioFileClip("voice.mp3")
-target_duration = audio.duration
+voice_audio = AudioFileClip("voice.mp3")
+target_duration = voice_audio.duration
+
+# Synthesize deep, mysterious psychology ambient background music (10% volume)
+def generate_psych_bgm(duration_sec, filename="psych_bgm.wav"):
+    sr = 22050
+    t = np.linspace(0, duration_sec, int(sr * duration_sec), endpoint=False)
+    prog = [
+        [110.0, 130.81, 164.81, 246.94],
+        [87.31, 130.81, 164.81, 196.0],
+        [98.0, 146.83, 174.61, 220.0],
+        [82.41, 123.47, 164.81, 196.0]
+    ]
+    bar_len = 5.0
+    wave = np.zeros_like(t)
+    for i, start in enumerate(np.arange(0, duration_sec, bar_len)):
+        mask = (t >= start) & (t < start + bar_len)
+        local_t = t[mask] - start
+        env = np.sin(np.pi * np.minimum(local_t / bar_len, 1.0)) ** 0.7
+        chord = prog[i % len(prog)]
+        bar_sig = sum(np.sin(2 * np.pi * f * local_t) for f in chord) / len(chord)
+        wave[mask] = bar_sig * env
+    write_wav(filename, sr, np.int16(wave * 0.10 * 32767))
+
+generate_psych_bgm(target_duration)
+final_audio = CompositeAudioClip([voice_audio, AudioFileClip("psych_bgm.wav")])
 
 # Generate 14 Custom 3D Animated Scenes & Apply Smooth Camera Motion
 scenes = pkg.get("scenes", ["3d stylized illustration of glowing human brain neural network, cinematic lighting"] * 12)
@@ -119,7 +148,7 @@ for idx, b in enumerate(blocks):
             cap_img.save(cap_path)
             sub_clips.append(ImageClip(cap_path).set_start(start_s).set_duration(end_s - start_s).set_position(("center", 580)))
 
-final_video = CompositeVideoClip(sub_clips).set_audio(audio)
+final_video = CompositeVideoClip(sub_clips).set_audio(final_audio)
 final_video.write_videofile("youtube_ready_video.mp4", fps=24, codec="libx264", audio_codec="aac")
 
 # Studio-Grade 3D Psychology Thumbnail
