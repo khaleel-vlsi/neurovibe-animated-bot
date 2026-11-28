@@ -86,7 +86,6 @@ def generate_psych_bgm(duration_sec, filename="psych_bgm.wav"):
 generate_psych_bgm(target_duration)
 final_audio = CompositeAudioClip([voice_audio, AudioFileClip("psych_bgm.wav")])
 
-# Pull Real HD Animated Motion Clips from Pixabay (Guaranteed Vivid Motion!)
 clips, total_vid_time, clip_count = [], 0, 0
 base_vid_api = "/".join(["https:/", "pixabay.com", "api", "videos"]) + "/"
 search_terms = pkg.get("keywords", []) + ["brain animation", "abstract network", "universe stars", "clock time"]
@@ -183,8 +182,8 @@ lines = [" ".join(words[i:i+2]) for i in range(0, len(words), 2)][:3]
 for idx_l, line in enumerate(lines):
     y_line = 165 + idx_l * 155
     if idx_l == len(lines) - 1:
-        bbox = draw.textbbox((75, y_line), line, font=font_thumb, anchor="lm")
-        draw.rounded_rectangle((bbox - 18, bbox - 14, bbox + 22, bbox + 18), radius=14, fill=(0, 170, 230))
+        x1, y1, x2, y2 = draw.textbbox((75, y_line), line, font=font_thumb, anchor="lm")
+        draw.rounded_rectangle((x1 - 18, y1 - 14, x2 + 22, y2 + 18), radius=14, fill=(0, 170, 230))
         color = (255, 255, 255)
     else:
         color = (255, 230, 60) if idx_l == 1 else (255, 255, 255)
@@ -220,6 +219,6 @@ try:
     youtube.thumbnails().set(videoId=vid_id, media_body=MediaFileUpload("thumbnail.jpg")).execute()
     print("Thumbnail uploaded successfully!")
 except Exception as e:
-    print("Thumbnail upload error (verify phone at ://youtube.com):", e)
+    print("Thumbnail upload note:", e)
 
 print("PUBLISHED NEUROVIBE VIDEO:", vid_id)
