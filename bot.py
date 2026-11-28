@@ -18,6 +18,10 @@ GEMINI_API_KEY = os.environ["GEMINI_API_KEY"]
 PIXABAY_API_KEY = os.environ.get("PIXABAY_API_KEY", "")
 VOICE = "en-US-AndrewNeural"
 
+FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+if not os.path.exists(FONT_BOLD):
+    FONT_BOLD = None
+
 past_topics = open("history.txt", encoding="utf-8").read() if os.path.exists("history.txt") else ""
 
 client = genai.Client(api_key=GEMINI_API_KEY)
@@ -28,7 +32,7 @@ Return ONLY valid JSON with these exact keys:
 - "thumb_text": punchy 3 to 4 word thumbnail hook in ALL CAPS (e.g. "7 DARK PSYCHOLOGY TRICKS")
 - "description": SEO-rich English YouTube description with psychological insights and call to action
 - "tags": list of 10 global psychology & self-improvement SEO tags
-- "scenes": list of 12 vivid, specific 3D stylized illustration prompts matching each part of the script in exact chronological order (each prompt must describe a rich symbolic scene in 3D Pixar/Kurzgesagt style with dramatic lighting, zero text in the image)
+- "scenes": list of 12 objects, each with "prompt" (vivid 3D stylized symbolic psychology illustration prompt, no text) and "fallback_kw" (simple 2-word Pixabay search query like "human brain", "chess piece", "maze puzzle", "hourglass sand", "neural network", "shadow silhouette", "mountain peak", "clock gears", "unlocking door", "lightbulb idea", "compass direction", "galaxy mind")
 - "script": captivating 900-word spoken English voiceover script (around 6 minutes). ONLY spoken words, no headings, no brackets, no emojis."""
 
 pkg = None
@@ -87,68 +91,88 @@ def generate_psych_bgm(duration_sec, filename="psych_bgm.wav"):
 generate_psych_bgm(target_duration)
 final_audio = CompositeAudioClip([voice_audio, AudioFileClip("psych_bgm.wav")])
 
-def generate_scene_image(scene_text, out_file, idx):
-    full_prompt = f"{scene_text}, 3d stylized animation art, Pixar and Kurzgesagt inspired lighting, rich colors, cinematic 16:9 composition, no text, no letters, no watermark"
-    try:
-        res = client.models.generate_images(
-            model="imagen-3.0-generate-002",
-            prompt=full_prompt,
-            config=types.GenerateImagesConfig(number_of_images=1, aspect_ratio="16:9")
-        )
-        img_bytes = next(iter(res.generated_images)).image.image_bytes
-        Image.open(io.BytesIO(img_bytes)).convert("RGB").resize((1280, 720)).save(out_file)
-        print(f"Generated custom AI art for scene {idx + 1}")
-        return True
-    except Exception as e:
-        print(f"Imagen note on scene {idx + 1}:", e)
-        return False
+# Find any available Gemini native image model on your free key
+image_models = [m.name for m in client.models.list() if "image" in m.name and "gemini" in m.name]
+print("Available Gemini image models:", image_models)
 
-scenes = pkg.get("scenes", ["glowing 3d human brain neural network in dark space"] * 12)
-scene_duration = target_duration / len(scenes)
+def generate_scene_image(scene_obj, out_file, idx):
+    scene_text = scene_obj.get("prompt", str(scene_obj)) if isinstance(scene_obj, dict) else str(scene_obj)
+    fallback_kw = scene_obj.get("fallback_kw", "human brain neural") if isinstance(scene_obj, dict) else "human brain neural"
+
+    # 1. Try Gemini Native Free Image Generation first
+    for im_model in image_models:
+        try:
+            full_prompt = f"Generate a vibrant 3D stylized Pixar and Kurzgesagt inspired illustration for: {scene_text}. Dramatic lighting, rich colors, 16:9 widescreen, zero text, no words."
+            resp = client.models.generate_content(
+                model=im_model,
+                contents=full_prompt,
+                config=types.GenerateContentConfig(response_modalities=["IMAGE"])
+            )
+            for cand in resp.candidates:
+                for part in cand.content.parts:
+                    if getattr(part, "inline_data", None) and part.inline_data.data:
+                        Image.open(io.BytesIO(part.inline_data.data)).convert("RGB").resize((1280, 720)).save(out_file)
+                        print(f"Scene {idx + 1}: Generated custom Gemini AI art!")
+                        return True
+        except Exception as e:
+            print(f"Scene {idx + 1} Gemini image note:", e)
+
+    # 2. Guaranteed Vivid Visual Fallback via Pixabay (Searches specific scene keyword across all image types)
+    if PIXABAY_API_KEY:
+        pix_api = "/".join(["https:/", "pixabay.com", "api"]) + "/"
+        for q_try in [fallback_kw, "brain mind", "abstract neon", "universe galaxy"]:
+            try:
+                r = requests.get(pix_api, params=dict(key=PIXABAY_API_KEY, q=q_try, orientation="horizontal", per_page=15), timeout=15).json()
+                hits = r.get("hits", [])
+                if hits:
+                    chosen_hit = hits[idx % len(hits)]
+                    img_bytes = requests.get(chosen_hit.get("largeImageURL"), timeout=15).content
+                    img = Image.open(io.BytesIO(img_bytes)).convert("RGB").resize((1280, 720))
+                    img = ImageEnhance.Color(img).enhance(1.25)
+                    img.save(out_file)
+                    print(f"Scene {idx + 1}: Loaded vivid Pixabay art for '{q_try}'!")
+                    return True
+            except Exception:
+                continue
+    return False
+
+raw_scenes = pkg.get("scenes", [])
+if not raw_scenes:
+    raw_scenes = [dict(prompt="3d glowing human brain", fallback_kw=kw) for kw in ["human brain", "chess strategy", "maze puzzle", "hourglass time", "neural network", "mountain summit", "clock gears", "galaxy universe", "lightbulb idea", "compass path", "key lock", "sunrise horizon"]]
+
+scene_duration = target_duration / len(raw_scenes)
 animated_clips = []
 
-for i, scene_prompt in enumerate(scenes):
+for i, sc in enumerate(raw_scenes):
     fname = f"scene_{i}.jpg"
-    ok = generate_scene_image(scene_prompt, fname, i)
-    if not ok and PIXABAY_API_KEY:
-        try:
-            pix_api = "/".join(["https:/", "pixabay.com", "api"]) + "/"
-            r = requests.get(pix_api, params=dict(key=PIXABAY_API_KEY, q="brain psychology abstract", image_type="illustration", orientation="horizontal", per_page=15)).json()
-            hits = r.get("hits", [])
-            if hits:
-                chosen_hit = hits[i % len(hits)]
-                with open(fname, "wb") as f:
-                    f.write(requests.get(chosen_hit.get("largeImageURL")).content)
-                Image.open(fname).convert("RGB").resize((1280, 720)).save(fname)
-                ok = True
-        except Exception:
-            pass
+    ok = generate_scene_image(sc, fname, i)
     if not ok:
-        Image.new("RGB", (1280, 720), (18, 28, 58)).save(fname)
+        Image.new("RGB", (1280, 720), (25, 45, 95)).save(fname)
 
     clip = (
         ImageClip(fname)
         .set_duration(scene_duration)
-        .resize(lambda t: 1.0 + 0.06 * (t / scene_duration))
+        .resize(lambda t: 1.0 + 0.07 * (t / scene_duration))
         .set_position(("center", "center"))
     )
     animated_clips.append(clip)
 
 base_video = concatenate_videoclips(animated_clips, method="compose").subclip(0, target_duration)
 
+# Burn Bold Yellow Subtitles Directly Onto Every Frame (Handles \r\n line endings cleanly!)
 def srt_time_to_sec(t):
     h, m, s_ms = t.split(":")
     s, ms = s_ms.split(",")
     return int(h)*3600 + int(m)*60 + int(s) + int(ms)/1000.0
 
-with open("captions.srt", "r", encoding="utf-8") as f:
-    blocks = f.read().strip().split("\n\n")
+srt_text = open("captions.srt", "r", encoding="utf-8").read().replace("\r\n", "\n")
+blocks = srt_text.strip().split("\n\n")
 
 sub_clips = [base_video]
-font_sub = ImageFont.load_default(size=46)
+font_sub = ImageFont.truetype(FONT_BOLD, 44) if FONT_BOLD else ImageFont.load_default(size=44)
 
 for idx, b in enumerate(blocks):
-    lines = b.split("\n")
+    lines = [l.strip() for l in b.split("\n") if l.strip()]
     if len(lines) >= 3:
         it = iter(lines)
         next(it)
@@ -160,11 +184,11 @@ for idx, b in enumerate(blocks):
             end_s = min(srt_time_to_sec(end_str.strip()), target_duration)
             if end_s <= start_s:
                 continue
-            cap_img = Image.new("RGBA", (1280, 125), (0, 0, 0, 210))
+            cap_img = Image.new("RGBA", (1280, 130), (0, 0, 0, 210))
             d = ImageDraw.Draw(cap_img)
             d.text(
-                (640, 62),
-                text.upper()[:58],
+                (640, 65),
+                text.upper()[:54],
                 fill=(255, 230, 50, 255),
                 font=font_sub,
                 anchor="mm",
@@ -173,51 +197,16 @@ for idx, b in enumerate(blocks):
             )
             cap_path = f"sub_{idx}.png"
             cap_img.save(cap_path)
-            sub_clips.append(ImageClip(cap_path).set_start(start_s).set_duration(end_s - start_s).set_position(("center", 570)))
+            sub_clips.append(ImageClip(cap_path).set_start(start_s).set_duration(end_s - start_s).set_position(("center", 565)))
 
+print(f"Burned {len(sub_clips) - 1} bold yellow on-screen subtitle overlays onto video!")
 final_video = CompositeVideoClip(sub_clips).set_audio(final_audio)
 final_video.write_videofile("youtube_ready_video.mp4", fps=24, codec="libx264", audio_codec="aac")
 
+# Studio-Grade Thumbnail
 thumb_bg = Image.open("scene_0.jpg").convert("RGB").resize((1280, 720))
 thumb_bg = ImageEnhance.Contrast(thumb_bg).enhance(1.3)
 thumb_bg = ImageEnhance.Color(thumb_bg).enhance(1.25)
 
 grad = Image.new("RGBA", (1280, 720), (0, 0, 0, 0))
 g_draw = ImageDraw.Draw(grad)
-for x in range(1280):
-    alpha = int(max(30, 225 - (x / 1280.0) * 195))
-    g_draw.line([(x, 0), (x, 720)], fill=(5, 10, 25, alpha))
-
-comp = Image.alpha_composite(thumb_bg.convert("RGBA"), grad).convert("RGB")
-draw = ImageDraw.Draw(comp)
-draw.rectangle((0, 0, 22, 720), fill=(0, 220, 255))
-
-font_thumb = ImageFont.load_default(size=92)
-words = pkg.get("thumb_text", "MIND HACKS").upper().split()
-lines = [" ".join(words[i:i+2]) for i in range(0, len(words), 2)][:3]
-for idx_l, line in enumerate(lines):
-    y_line = 165 + idx_l * 155
-    if idx_l == len(lines) - 1:
-        x1, y1, x2, y2 = draw.textbbox((75, y_line), line, font=font_thumb, anchor="lm")
-        draw.rounded_rectangle((x1 - 18, y1 - 14, x2 + 22, y2 + 18), radius=14, fill=(0, 170, 230))
-        color = (255, 255, 255)
-    else:
-        color = (255, 230, 60) if idx_l == 1 else (255, 255, 255)
-    draw.text((75, y_line), line, fill=color, font=font_thumb, anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
-
-comp.save("thumbnail.jpg", quality=95)
-
-creds = Credentials.from_authorized_user_info(json.loads(os.environ["YOUTUBE_TOKEN"]))
-youtube = build("youtube", "v3", credentials=creds)
-
-snippet_data = dict(title=pkg.get("title", "Psychology Secrets")[:95], description=pkg.get("description", ""), tags=pkg.get("tags", []), categoryId="27")
-status_data = dict(privacyStatus="public")
-vid_media = MediaFileUpload("youtube_ready_video.mp4", chunksize=-1, resumable=True)
-vid_res = youtube.videos().insert(part="snippet,status", body=dict(snippet=snippet_data, status=status_data), media_body=vid_media).execute()
-
-vid_id = vid_res.get("id")
-cap_snippet = dict(videoId=vid_id, language="en", name="English", isDraft=False)
-cap_media = MediaFileUpload("captions.srt", mimetype="application/octet-stream")
-youtube.captions().insert(part="snippet", body=dict(snippet=cap_snippet), media_body=cap_media).execute()
-
-thumb_media = MediaFileUpload("thumbnail.jpg")
