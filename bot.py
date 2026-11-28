@@ -220,4 +220,4 @@ cap_snippet = dict(videoId=vid_id, language="en", name="English", isDraft=False)
 cap_media = MediaFileUpload("captions.srt", mimetype="application/octet-stream")
 youtube.captions().insert(part="snippet", body=dict(snippet=cap_snippet), media_body=cap_media).execute()
 
-try:
+thumb_media = MediaFileUpload("thumbnail.jpg")
