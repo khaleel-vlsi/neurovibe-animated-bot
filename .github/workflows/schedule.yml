@@ -1,0 +1,29 @@
+name: NeuroVibe Animated Auto Publisher
+on:
+  schedule:
+    - cron: '0 */8 * * *'
+  workflow_dispatch:
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: pip install google-genai edge-tts requests google-api-python-client google-auth-oauthlib pillow moviepy==1.0.3
+      - name: Run NeuroVibe Bot
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_TOKEN: ${{ secrets.YOUTUBE_TOKEN }}
+        run: python bot.py
+      - name: Save Topic History
+        run: |
+          git config user.name "YT Bot"
+          git config user.email "bot@://github.com"
+          git add history.txt
+          git commit -m "Update NeuroVibe topic history" || exit 0
+          git pull --rebase
+          git push
