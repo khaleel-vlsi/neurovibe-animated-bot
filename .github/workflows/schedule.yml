@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install dependencies
-        run: pip install google-genai edge-tts requests google-api-python-client google-auth-oauthlib pillow moviepy==1.0.3
+        run: pip install google-genai edge-tts requests google-api-python-client google-auth-oauthlib pillow scipy moviepy==1.0.3
       - name: Run NeuroVibe Bot
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
