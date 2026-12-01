@@ -30,7 +30,9 @@ if not os.path.exists(FONT_BOLD):
 
 past_topics = open("history.txt", encoding="utf-8").read() if os.path.exists("history.txt") else ""
 
-client = genai.Client(api_key=GEMINI_API_KEY)
+# 25-second strict HTTP timeout so image generation NEVER hangs a run
+client = genai.Client(api_key=GEMINI_API_KEY, http_options=types.HttpOptions(timeout=25000))
+
 prompt = f"""You write viral, high-retention psychology scripts for NeuroVibe (US/UK global audience).
 Invent ONE brand-new, fascinating psychology or human behavior video topic (never repeat: {past_topics[-1500:]}).
 Return ONLY valid JSON with these exact keys:
@@ -73,17 +75,17 @@ for v_name in ["en-US-AndrewNeural", "en-US-GuyNeural", "en-US-ChristopherNeural
         try:
             asyncio.run(try_edge_tts(script_text, v_name))
             if os.path.exists("voice.mp3") and os.path.getsize("voice.mp3") > 10000:
-                print(f"Generated voiceover with {v_name}")
+                print(f"Generated voiceover with {v_name}", flush=True)
                 audio_ok = True
                 break
         except Exception as e:
-            print(f"{v_name} attempt {attempt + 1} note:", e)
+            print(f"{v_name} attempt {attempt + 1} note:", e, flush=True)
             time.sleep(3)
     if audio_ok:
         break
 
 if not audio_ok:
-    print("Using gTTS backup voice engine...")
+    print("Using gTTS backup voice engine...", flush=True)
     gTTS(text=script_text, lang="en", tld="us").save("voice.mp3")
 
 voice_audio = AudioFileClip("voice.mp3")
@@ -113,12 +115,12 @@ def generate_psych_bgm(duration_sec, filename="psych_bgm.wav"):
 generate_psych_bgm(target_duration)
 final_audio = CompositeAudioClip([voice_audio, AudioFileClip("psych_bgm.wav")])
 
-# HYBRID VISUAL ENGINE: Alternates Real HD Video Clips (Pixabay) + Custom AI Images (Gemini/Pixabay)
+# Download Real HD Motion Clips (Pixabay)
 video_pool = []
 if PIXABAY_API_KEY:
     vid_api = "/".join(["https:/", "pixabay.com", "api", "videos"]) + "/"
     for kw in pkg.get("video_keywords", ["brain network", "chess strategy", "abstract neon", "hourglass time"]):
-        if len(video_pool) >= 8:
+        if len(video_pool) >= 6:
             break
         try:
             res = requests.get(vid_api, params=dict(key=PIXABAY_API_KEY, q=kw, per_page=3), timeout=15).json()
@@ -130,19 +132,20 @@ if PIXABAY_API_KEY:
                     with open(v_file, "wb") as f:
                         f.write(requests.get(v_url, timeout=20).content)
                     video_pool.append(v_file)
-                    if len(video_pool) >= 8:
+                    if len(video_pool) >= 6:
                         break
         except Exception:
             pass
+print(f"Loaded {len(video_pool)} HD video clips", flush=True)
 
-image_models = [m.name for m in client.models.list() if "image" in m.name and "gemini" in m.name]
+# Generate Custom AI Images (with 25s strict timeout) + Pixabay Illustration Fallback
+image_models = [m.name for m in client.models.list() if "image" in m.name and "gemini" in m.name][:1]
 image_pool = []
-for idx, ai_p in enumerate(pkg.get("ai_prompts", ["3d glowing human brain neural network"] * 6)):
+for idx, ai_p in enumerate(pkg.get("ai_prompts", ["3d glowing human brain neural network"] * 4)[:4]):
     img_file = f"ai_scene_{idx}.jpg"
     saved = False
     for im_model in image_models:
         try:
-            aspect = "9:16" if is_short else "16:9"
             resp = client.models.generate_content(
                 model=im_model,
                 contents=f"Vibrant 3D stylized Pixar/Kurzgesagt illustration: {ai_p}. Dramatic lighting, rich colors, zero text.",
@@ -153,12 +156,10 @@ for idx, ai_p in enumerate(pkg.get("ai_prompts", ["3d glowing human brain neural
                     if getattr(part, "inline_data", None) and part.inline_data.data:
                         Image.open(io.BytesIO(part.inline_data.data)).convert("RGB").resize((W, H)).save(img_file)
                         saved = True
-                        print(f"Generated custom AI image {idx + 1}")
+                        print(f"Generated custom AI image {idx + 1}", flush=True)
                         break
-            if saved:
-                break
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"AI image {idx + 1} skipped ({e}), using Pixabay art...", flush=True)
     if not saved and PIXABAY_API_KEY:
         try:
             pix_api = "/".join(["https:/", "pixabay.com", "api"]) + "/"
@@ -173,8 +174,8 @@ for idx, ai_p in enumerate(pkg.get("ai_prompts", ["3d glowing human brain neural
             pass
     if saved:
         image_pool.append(img_file)
+print(f"Loaded {len(image_pool)} custom images", flush=True)
 
-# Assemble Alternating Video Clips + Animated AI Images
 timeline_clips = []
 cur_time = 0.0
 step = 0
@@ -213,16 +214,9 @@ while cur_time < target_duration:
 
 base_video = concatenate_videoclips(timeline_clips, method="compose").subclip(0, target_duration)
 
-# GUARANTEED BURNED-IN ON-SCREEN SUBTITLES (Direct Sentence-to-Audio Timing — Never Skips!)
 def fmt_srt(sec):
     h, m, s = int(sec // 3600), int((sec % 3600) // 60), int(sec % 60)
     ms = int((sec - int(sec)) * 1000)
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 raw_phrases = [p.strip() for p in re.split(r'(?<=[.!?,;])\s+', script_text) if p.strip()]
-phrases = []
-for p in raw_phrases:
-    words_p = p.split()
-    for i in range(0, len(words_p), 7):
-        phrases.append(" ".join(words_p[i:i+7]))
-
