@@ -217,6 +217,10 @@ def build_thumbnail():
         y_line = 165 + idx_l * 155
         draw.text((75, y_line), line, fill=colors[idx_l % 3], font=font_thumb, anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
     comp.save("thumbnail.jpg", quality=95)
+    final_title = (pkg.get("title", "Psychology Secrets") + extra_tag)[:95]
+meta_out = dict(title=final_title, description=pkg.get("description", ""), tags=pkg.get("tags", []))
+json.dump(meta_out, open("video_meta.json", "w", encoding="utf-8"))
+
 
 creds = Credentials.from_authorized_user_info(json.loads(os.environ["YOUTUBE_TOKEN"]))
 youtube = build("youtube", "v3", credentials=creds)
