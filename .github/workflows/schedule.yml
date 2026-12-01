@@ -1,8 +1,24 @@
-name: NeuroVibe Animated Auto Publisher
+name: NeuroVibe US Traffic Auto Publisher
 on:
   schedule:
-    - cron: '0 */8 * * *'
+    # 2 PEAK US TRAFFIC LONG VIDEOS (6-7 Mins)
+    - cron: '30 16 * * *'  # 10:00 PM IST = 11:30 AM EST (US Lunch Peak)
+    - cron: '30 22 * * *'  # 4:00 AM IST  = 5:30 PM EST (US Evening Prime Time)
+    # 4 VIRAL SHORTS (50-55 Secs Vertical 9:16)
+    - cron: '30 13 * * *'  # 7:00 PM IST  = 8:30 AM EST (US Morning Scroll)
+    - cron: '30 19 * * *'  # 1:00 AM IST  = 2:30 PM EST (US Afternoon Break)
+    - cron: '30 1 * * *'   # 7:00 AM IST  = 8:30 PM EST (US Night Peak)
+    - cron: '30 4 * * *'   # 10:00 AM IST = 11:30 PM EST (US Late Night)
   workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Test mode (long or short)'
+        required: true
+        default: 'short'
+        type: choice
+        options:
+          - short
+          - long
 
 jobs:
   build-and-upload:
@@ -13,12 +29,13 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install dependencies
-        run: pip install google-genai edge-tts requests google-api-python-client google-auth-oauthlib pillow scipy moviepy==1.0.3
+        run: pip install google-genai edge-tts gTTS requests google-api-python-client google-auth-oauthlib pillow scipy moviepy==1.0.3
       - name: Run NeuroVibe Bot
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           YOUTUBE_TOKEN: ${{ secrets.YOUTUBE_TOKEN }}
+          VIDEO_MODE: ${{ github.event.inputs.mode || ((github.event.schedule == '30 16 * * *' || github.event.schedule == '30 22 * * *') && 'long' || 'short') }}
         run: python bot.py
       - name: Save Topic History
         run: |
