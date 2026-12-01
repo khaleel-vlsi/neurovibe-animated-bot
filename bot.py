@@ -54,9 +54,6 @@ for m in client.models.list():
 if not pkg:
     raise RuntimeError("Gemini busy; will retry next scheduled run.")
 
-with open("history.txt", "a", encoding="utf-8") as h:
-    h.write(pkg.get("title", "") + "\n")
-
 async def try_edge_tts(script_text, voice_name):
     communicate = edge_tts.Communicate(script_text, voice_name)
     with open("voice.mp3", "wb") as f:
@@ -220,4 +217,7 @@ def build_thumbnail():
         y_line = 165 + idx_l * 155
         draw.text((75, y_line), line, fill=colors[idx_l % 3], font=font_thumb, anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
     comp.save("thumbnail.jpg", quality=95)
+
+creds = Credentials.from_authorized_user_info(json.loads(os.environ["YOUTUBE_TOKEN"]))
+youtube = build("youtube", "v3", credentials=creds)
 
