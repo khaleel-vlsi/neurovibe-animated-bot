@@ -196,7 +196,7 @@ final_video = CompositeVideoClip(sub_clips).set_audio(final_audio)
 final_video.write_videofile("youtube_ready_video.mp4", fps=24, codec="libx264", audio_codec="aac", logger=None)
 print("4. Video rendered cleanly! Uploading to YouTube...", flush=True)
 
-if not is_short:
+def build_thumbnail():
     base_video.save_frame("frame_bg.jpg", t=min(2.0, target_duration / 2.0))
     thumb_bg = Image.open("frame_bg.jpg").convert("RGB").resize((1280, 720))
     thumb_bg = ImageEnhance.Contrast(thumb_bg).enhance(1.3)
@@ -215,10 +215,11 @@ if not is_short:
     font_thumb = ImageFont.truetype(FONT_BOLD, 88) if FONT_BOLD else ImageFont.load_default(size=88)
     words = pkg.get("thumb_text", "MIND HACKS").upper().split()
     lines = [" ".join(words[i:i+2]) for i in range(0, len(words), 2)][:3]
+    colors = [(255, 255, 255), (255, 230, 60), (0, 230, 255)]
     for idx_l, line in enumerate(lines):
         y_line = 165 + idx_l * 155
-        if idx_l == len(lines) - 1:
-            x1, y1, x2, y2 = draw.textbbox((75, y_line), line, font=font_thumb, anchor="lm")
-            draw.rounded_rectangle((x1 - 18, y1 - 14, x2 + 22, y2 + 18), radius=14, fill=(0, 170, 230))
-            color = (255, 255, 255)
-        else:
+        draw.text((75, y_line), line, fill=colors[idx_l % 3], font=font_thumb, anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
+    comp.save("thumbnail.jpg", quality=95)
+
+try:
+    creds = Credentials.from_authorized_user_info(json.loads(os.environ["YOUTUBE_TOKEN"]))
