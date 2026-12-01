@@ -1,4 +1,4 @@
-import os, re, time, json, textwrap, traceback, asyncio, requests, edge_tts
+import os, re, time, json, textwrap, asyncio, requests, edge_tts
 from gtts import gTTS
 import numpy as np
 from scipy.io.wavfile import write as write_wav
@@ -221,5 +221,3 @@ def build_thumbnail():
         draw.text((75, y_line), line, fill=colors[idx_l % 3], font=font_thumb, anchor="lm", stroke_width=4, stroke_fill=(0, 0, 0))
     comp.save("thumbnail.jpg", quality=95)
 
-try:
-    creds = Credentials.from_authorized_user_info(json.loads(os.environ["YOUTUBE_TOKEN"]))
