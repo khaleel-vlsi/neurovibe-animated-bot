@@ -1,4 +1,4 @@
-import os, re, time, json, textwrap, asyncio, requests, edge_tts
+import os, re, time, json, textwrap, traceback, asyncio, requests, edge_tts
 from gtts import gTTS
 import numpy as np
 from scipy.io.wavfile import write as write_wav
@@ -111,7 +111,6 @@ def generate_psych_bgm(duration_sec, filename="psych_bgm.wav"):
 generate_psych_bgm(target_duration)
 final_audio = CompositeAudioClip([voice_audio, AudioFileClip("psych_bgm.wav")])
 
-# 2. Download 100% Real HD Motion Video Clips from Pixabay
 clips, total_vid_time, clip_count = [], 0.0, 0
 vid_api = "/".join(["https:/", "pixabay.com", "api", "videos"]) + "/"
 keywords = pkg.get("video_keywords", []) + ["brain network", "abstract neon", "universe stars", "hourglass time", "chess strategy"]
@@ -147,7 +146,6 @@ for kw in keywords:
 print(f"2. Loaded {clip_count} HD motion video clips ({total_vid_time:.1f}s total)", flush=True)
 base_video = concatenate_videoclips(clips, method="compose").subclip(0, target_duration)
 
-# 3. Burn Bold 2-Line Yellow On-Screen Subtitles Directly Onto Every Frame
 def fmt_srt(sec):
     h, m, s = int(sec // 3600), int((sec % 3600) // 60), int(sec % 60)
     ms = int((sec - int(sec)) * 1000)
@@ -198,7 +196,6 @@ final_video = CompositeVideoClip(sub_clips).set_audio(final_audio)
 final_video.write_videofile("youtube_ready_video.mp4", fps=24, codec="libx264", audio_codec="aac", logger=None)
 print("4. Video rendered cleanly! Uploading to YouTube...", flush=True)
 
-# 4. Extract Frame from Video for High-Contrast Thumbnail (for Long Videos)
 if not is_short:
     base_video.save_frame("frame_bg.jpg", t=min(2.0, target_duration / 2.0))
     thumb_bg = Image.open("frame_bg.jpg").convert("RGB").resize((1280, 720))
@@ -222,3 +219,6 @@ if not is_short:
         y_line = 165 + idx_l * 155
         if idx_l == len(lines) - 1:
             x1, y1, x2, y2 = draw.textbbox((75, y_line), line, font=font_thumb, anchor="lm")
+            draw.rounded_rectangle((x1 - 18, y1 - 14, x2 + 22, y2 + 18), radius=14, fill=(0, 170, 230))
+            color = (255, 255, 255)
+        else:
